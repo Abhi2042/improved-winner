@@ -203,17 +203,24 @@ const fd=d=>d.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'2-di
 
 const bi=()=>BATCHES.indexOf(U.cb)%7;
 
+const R2_PLAN=[
+ {sub:'Medicine',days:28,label:'4 weeks'},
+ {sub:'Surgery',days:28,label:'4 weeks'},
+ {sub:'Obs & Gynae',days:14,label:'2 weeks'}
+];
+
 function getRound2Ranges(){
  if(!U||!U.round2Enabled)return[];
- const days=Math.max(1,parseInt(U.round2DaysPerRotation)||14);
  const ranges=[];
  let curr=new Date(2027,4,29);
- for(let i=0;i<7;i++){
+ const b=bi()%R2_PLAN.length;
+ for(let i=0;i<R2_PLAN.length;i++){
+  const item=R2_PLAN[(b+i)%R2_PLAN.length];
   const start=new Date(curr);
   const end=new Date(curr);
-  end.setDate(end.getDate()+(days-1));
+  end.setDate(end.getDate()+(item.days-1));
   if(end>END)end.setTime(END.getTime());
-  ranges.push({index:i,ranges:[[start,end]],label:`R2: ${fd(start)} – ${fd(end)}`});
+  ranges.push({index:i,sub:item.sub,days:item.days,ranges:[[start,end]],label:`R2 (${item.label}): ${fd(start)} – ${fd(end)}`});
   curr=new Date(end);
   curr.setDate(curr.getDate()+1);
   if(curr>END)break;
@@ -232,7 +239,13 @@ function perOf(d){
  return -1;
 }
 
-const deptFor=p=>DEPT[(bi()+p)%7];
+const deptFor=(p,isR2)=>{
+ if(isR2){
+  const r2Ranges=getRound2Ranges();
+  return r2Ranges[p]?r2Ranges[p].sub:DEPT[(bi()+p)%7];
+ }
+ return DEPT[(bi()+p)%7];
+};
 const rotIdx=dep=>(DEPT.indexOf(dep)-bi()+7)%7;
 
 function isExamPrepDay(d){
@@ -323,7 +336,7 @@ function slots(d){
  if(w>=1&&w<=5){
   const p=perOf(d);
   const isR2=d>ROUND1_END;
-  r.push(p<0?{t:'10 AM to 1 PM',info:'No clinical posting is scheduled on this date.'}:{id:'s2',t:'10 AM to 1 PM',sub:deptFor(p),ty:'C',n:`Clinical posting (${isR2?'Round 2':'Round 1'}), rotation ${p+1} of 7`});
+  r.push(p<0?{t:'10 AM to 1 PM',info:'No clinical posting is scheduled on this date.'}:{id:'s2',t:'10 AM to 1 PM',sub:deptFor(p,isR2),ty:'C',n:`Clinical posting (${isR2?'Round 2':'Round 1'}), rotation ${p+1} of ${isR2?R2_PLAN.length:7}`});
  }
  else if(lec){[['Pathology','10 to 11 AM'],['Microbiology','11 AM to 12 PM'],['Pharmacology','12 to 1 PM']].forEach((a,i)=>r.push({id:'f'+i,t:a[1],sub:a[0],ty:'P',n:'FAP, remaining students',grp:'fap'}));r.push({id:'fv',t:'10 AM to 1 PM',sub:'Field Visit',ty:'P',n:'Field visit, remaining students',grp:'fap'})}
  if(lec){
@@ -469,7 +482,7 @@ function rot(){
  let h=`<div class="card"><b>Your Round 1 Rotation, Batch ${U.cb}</b>`+ROT1.map((p,i)=>`<div class="set" style="padding:8px 0;${i===cp&&TOD<=ROUND1_END?'font-weight:800':''}"><span>${p.label}</span><span style="color:${SC[deptFor(i)]};text-align:right">${deptFor(i)}${i===cp&&TOD<=ROUND1_END?' (now)':''}</span></div>`).join('');
  if(U.round2Enabled){
   const r2Ranges=getRound2Ranges();
-  h+=`<div style="margin-top:14px;padding-top:12px;border-top:1.5px dashed var(--acc)"><b>Your Round 2 Rotation (Starting 29 May 2027)</b><br><small>${U.round2DaysPerRotation} days per department</small></div>`+r2Ranges.map((p,i)=>`<div class="set" style="padding:8px 0;${i===cp&&TOD>ROUND1_END?'font-weight:800':''}"><span>${p.label}</span><span style="color:${SC[deptFor(i)]};text-align:right">${deptFor(i)}${i===cp&&TOD>ROUND1_END?' (now)':''}</span></div>`).join('');
+  h+=`<div style="margin-top:14px;padding-top:12px;border-top:1.5px dashed var(--acc)"><b>Your Round 2 Rotation (Starting 29 May 2027)</b><br><small>Medicine (4 wks) · Surgery (4 wks) · Obs &amp; Gynae (2 wks)</small></div>`+r2Ranges.map((p,i)=>`<div class="set" style="padding:8px 0;${i===cp&&TOD>ROUND1_END?'font-weight:800':''}"><span>${p.label}</span><span style="color:${SC[p.sub]};text-align:right">${p.sub}${i===cp&&TOD>ROUND1_END?' (now)':''}</span></div>`).join('');
  }
  h+='</div>';
  return h;
@@ -861,9 +874,16 @@ function lookupPage(){
  return h;
 }
 
+
+function monthlyPage(){
+ let h=`<div class="row" style="align-items:center"><div><h1>Monthly Attendance</h1><small>Lock completed months with published X-of-Y counts.</small></div><button class="btn" style="flex:none;padding:10px 14px" onclick="sv('over')">← Overview</button></div>`;
+ h+=monthlySummaryCard();
+ return h;
+}
+
 function over(){
  const L=stats(),g=agg(L),R=54,C=2*Math.PI*R,mn=Math.min(U.tT,U.tP),col=g.all==null?'var(--mut)':g.all>=mn+5?'var(--ok)':g.all>=mn?'var(--warn)':'var(--bad)';
- let h=`<div class="row" style="align-items:center"><div><h1>Attendance</h1><small>Clinical postings run to 28 May 2027 (Round 1). Lectures and practicals are published to 31 Aug 2027 (updated timetable w.e.f. 4 Jan 2027).</small></div><div style="display:flex;gap:6px;flex:none"><button type="button" class="ic" title="Manually update classes" aria-label="Manually update classes" onclick="document.getElementById('monthly-summary-card')?.scrollIntoView({behavior:'smooth'})">✎</button><button type="button" class="btn" style="flex:none;padding:10px 12px;border-color:var(--acc);color:var(--acc)" onclick="sv('lookup')">Quick Lookup →</button></div></div>`;
+ let h=`<div class="row" style="align-items:center"><div><h1>Attendance</h1><small>Clinical postings run to 28 May 2027 (Round 1). Lectures and practicals are published to 31 Aug 2027 (updated timetable w.e.f. 4 Jan 2027).</small></div><div style="display:flex;gap:6px;flex:none"><button type="button" class="ic" title="Manually update classes" aria-label="Manually update classes" onclick="sv('monthly')">✎</button><button type="button" class="btn" style="flex:none;padding:10px 12px;border-color:var(--acc);color:var(--acc)" onclick="sv('lookup')">Quick Lookup →</button></div></div>`;
  if(U.examModeEnabled){
   h+=`<div class="card" style="border:1.5px solid var(--acc);background:color-mix(in srgb,var(--acc) 10%,var(--card))">
     <b style="color:var(--acc)">🎯 Exam Mode Enabled</b><br>
@@ -871,7 +891,7 @@ function over(){
   </div>`;
  }
  h+=`<div class="card ring"><svg width="140" height="140" viewBox="0 0 140 140" role="img" aria-label="Overall attendance"><circle cx="70" cy="70" r="${R}" fill="none" stroke="var(--line)" stroke-width="14"/><circle cx="70" cy="70" r="${R}" fill="none" stroke="${col}" stroke-width="14" stroke-linecap="round" stroke-dasharray="${(g.all||0)/100*C} ${C}" transform="rotate(-90 70 70)"/><text x="70" y="78" text-anchor="middle" font-size="26" font-weight="800" fill="var(--ink)" font-family="inherit">${g.all==null?'-':Math.round(g.all)+'%'}</text></svg><div><div class="m">Theory</div><b style="font-size:19px">${fp(g.T)}</b><div class="m" style="margin-top:6px">Practical</div><b style="font-size:19px">${fp(g.P)}</b><div class="m" style="margin-top:6px">Clinical postings</div><b style="font-size:19px">${fp(g.C)}</b></div></div>`;
- h+=`<div id="monthly-summary-card">${monthlySummaryCard()}</div>`;
+
  [['T','Theory lectures',U.tT],['P','Practicals',U.tP],['C','Clinical postings',U.tP]].forEach(([ty,name,t])=>{
   h+=`<h2>${name}</h2><small>Minimum required: ${t}%</small>`+(ty==='C'?rot():'');
   h+=L.filter(o=>o.ty===ty).sort((a,b)=>ty==='C'?rotIdx(a.sub)-rotIdx(b.sub):a.sub.localeCompare(b.sub)).map(card).join('');
@@ -894,7 +914,7 @@ function sett(){
     <div><b style="font-size:15px">🔄 Round 2 Clinical Postings</b><br><small>Enable Round 2 postings starting from 29 May 2027</small></div>
     <input type="checkbox" ${U.round2Enabled?'checked':''} onchange="setS('round2Enabled',this.checked)">
   </div>
-  ${U.round2Enabled?`<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line);display:flex;justify-content:space-between;align-items:center"><div><small style="display:block">User-defined days per rotation</small><span class="m">Cycles in same order as Round 1</span></div><div><input type="number" min="1" max="60" value="${U.round2DaysPerRotation}" style="width:84px" onchange="setT('round2DaysPerRotation',this.value)"> days</div></div>`:''}
+  ${U.round2Enabled?`<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)"><small style="display:block"><b>Schedule:</b> Medicine (4 weeks / 28 days) · Surgery (4 weeks / 28 days) · Obs &amp; Gynae (2 weeks / 14 days)</small></div>`:''}
 </div>
 </div>
 <div class="card" style="border:1.5px solid var(--acc)">
@@ -915,8 +935,8 @@ function sett(){
 
 function render(sc){
  const on=U&&U.done;$('nav').hidden=!on;
- $('#v').innerHTML=!U?login():!U.done?setup():view==='today'?today():view==='over'?over():view==='lookup'?lookupPage():view==='bunk'?bunkSimulatorsUI():sett();
- document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===view||(view==='lookup'&&b.dataset.v==='over')));
+ $('#v').innerHTML=!U?login():!U.done?setup():view==='today'?today():view==='over'?over():view==='lookup'?lookupPage():view==='monthly'?monthlyPage():view==='bunk'?bunkSimulatorsUI():sett();
+ document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===view||((view==='lookup'||view==='monthly')&&b.dataset.v==='over')));
  window.scrollTo(0,sc||0);
 }
 
